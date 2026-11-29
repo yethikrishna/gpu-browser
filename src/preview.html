@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>GPU Browser</title>
+<style>
+  body { background: #f8f7f3; color: #20201e; font: 17px system-ui, sans-serif; margin: 64px auto; padding: 0 24px; max-width: 640px }
+  h1 { font-size: 44px; letter-spacing: -.04em }
+  form { display: flex; flex-wrap: wrap; align-items: center; gap: 12px }
+  input, button { font: inherit; padding: 8px 12px }
+  section { margin-top: 80vh; margin-bottom: 96px }
+</style>
+<h1>GPU Browser</h1>
+<p>Test keyboard input, a mouse click, and scrolling in the GPUI surface.</p>
+<form>
+  <label for="name">Name</label>
+  <input id="name" placeholder="Type here">
+  <button>Submit</button>
+</form>
+<p role="status"></p>
+<p>Text sample: café · हिन्दी · 日本語 · 👋🏽</p>
+<p id="media-codecs"></p>
+<h2>Browser controls</h2>
+<p>
+  <select id="pick"><option>Apple</option><option>Banana</option><optgroup label="More"><option>Cherry</option></optgroup></select>
+  <button id="alert">alert()</button>
+  <button id="confirm">confirm()</button>
+  <button id="prompt">prompt()</button>
+  <button id="popup">window.open()</button>
+  <a href="https://example.com/" target="_blank">target=_blank link</a>
+  <input type="file" id="file">
+</p>
+<p>Last key: <code id="key">press a key on the page</code></p>
+<p id="features"></p>
+<p role="log" id="log"></p>
+<section id="bottom">Scroll test complete. <a href="#">Back to top</a></section>
+<script>
+  const video = document.createElement('video');
+  const mp4 = video.canPlayType('video/mp4; codecs="avc1.42E01E, mp4a.40.2"');
+  document.querySelector('#media-codecs').textContent =
+    'H.264/AAC support reported by Servo: ' + (mp4 || 'unavailable');
+  const log = text => document.querySelector('#log').textContent = text;
+  const $ = id => document.getElementById(id);
+  $('pick').onchange = e => log('select: ' + e.target.value);
+  $('alert').onclick = () => { alert('Hello from the page'); log('alert closed'); };
+  $('confirm').onclick = () => log('confirm: ' + confirm('Continue?'));
+  $('prompt').onclick = () => log('prompt: ' + prompt('Your name?', 'there'));
+  $('popup').onclick = () => {
+    const w = window.open('about:blank');
+    w.document.write('<h1>Popup</h1><p>window.opener is set: ' + !!w.opener + '</p><button onclick="window.close()">Close</button>');
+  };
+  $('file').onchange = e => log('file: ' + [...e.target.files].map(f => f.name).join(', '));
+  document.addEventListener('keydown', e => $('key').textContent = `key=${e.key} code=${e.code}`);
+  document.addEventListener('copy', () => log('copy event'));
+  document.addEventListener('paste', e => log('paste event: ' + e.clipboardData?.getData('text')));
+  $('features').textContent = 'crypto.subtle: ' + !!(window.crypto && crypto.subtle) +
+    ' · WebGL: ' + !!document.createElement('canvas').getContext('webgl');
+  document.querySelector('form').addEventListener('submit', event => {
+    event.preventDefault();
+    document.querySelector('[role=status]').textContent =
+      'Hello, ' + (document.querySelector('#name').value || 'there') + '.';
+  });
+</script>

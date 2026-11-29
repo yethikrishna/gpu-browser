@@ -1,0 +1,44 @@
+[package]
+name = "gpu-browser"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MPL-2.0"
+description = "A Servo web browser in a GPUI window, with zero-copy GPU frames on macOS"
+
+[dependencies]
+async-channel = "2"
+dpi = "0.1"
+euclid = "0.22"
+futures-lite = "2"
+gpui = { version = "0.2.2", features = ["runtime_shaders"] }
+image = { version = "0.25", default-features = false }
+log = "0.4"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
+servo = { version = "=0.8.0", default-features = false, features = ["bundled", "js_jit", "multiprocess", "clipboard", "devtools", "subtlecrypto", "webgl", "brotli-compression-stream"] }
+unicode-segmentation = "1"
+url = "2.5"
+
+[features]
+# Audio and video through GStreamer (see the README).
+media = ["servo/media-gstreamer"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# The zero-copy frame path (src/gpu_surface.rs). Versions match Servo's and GPUI's.
+core-foundation = "0.10"
+core-video = "0.4.3"
+gleam = "0.15"
+glow = "0.17"
+objc2 = "0.6"
+raw-window-handle = "0.6"
+surfman = "0.14.0"
+
+[patch.crates-io]
+# Draw single-plane BGRA IOSurfaces (Servo's OpenGL frames) in `paint_surface`.
+gpui = { path = "vendor/gpui" }
+# GPUI's font-kit and Servo must agree on which crate links FreeType.
+zed-font-kit = { path = "vendor/zed-font-kit" }
+# CSS function serializers need a concrete error type before applying `?`.
+stylo_derive = { path = "vendor/stylo_derive" }
+# Keep pending JavaScript exceptions from becoming panics in DOM bindings.
+servo-script = { path = "vendor/servo-script" }
