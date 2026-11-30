@@ -39,6 +39,9 @@ jobs:
           start=$(date +%s)
           set +e
           cargo update -p xattr 2>&1 | tee logs/04a-update.log
+          cargo tree -i yeslogic-fontconfig-sys -e features 2>&1 | head -40 | tee logs/04b-fontconfig-tree.log
+          cargo update -p yeslogic-fontconfig-sys 2>&1 | tee -a logs/04a-update.log
+          dpkg -l | grep -E "libfontconfig|libfreetype" | tee -a logs/04a-update.log
           cargo build --release --keep-going 2>&1 | tee logs/04-build.log
           rc=${PIPESTATUS[0]}
           end=$(date +%s)
@@ -74,7 +77,7 @@ jobs:
         if: always()
         run: |
           for f in logs/00-machine.log logs/01-disk-after-cleanup.log logs/03-toolchain.log logs/05-build-time.log; do echo "=== $f"; cat $f; done
-          echo "=== build log tail"; tail -n 40 logs/04-build.log; echo "=== build errors"; cat logs/04a-update.log; grep -n -E "^error|panicked|could not compile" logs/04-build.log | cut -c1-300 | head -60; grep -c "^warning" logs/04-build.log
+          echo "=== build log tail"; tail -n 40 logs/04-build.log; echo "=== build errors"; cat logs/04a-update.log; cat logs/04b-fontconfig-tree.log; grep -n -E "^error|panicked|could not compile" logs/04-build.log | cut -c1-300 | head -60; grep -c "^warning" logs/04-build.log
           for f in logs/run-*.log logs/ps-*.log logs/xvfb-*.log; do echo "=== $f"; head -c 6000 $f; done
           ls -la logs/*.png
           for f in logs/shot-*.png; do echo "=== $f"; base64 -w0 $f; echo; done
