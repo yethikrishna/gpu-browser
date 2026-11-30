@@ -1,0 +1,77 @@
+name: g2-build-pinned
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/g2-build.yml"
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - name: Checkout pinned commit
+        uses: actions/checkout@v4
+        with:
+          ref: a01ed0ededdca53110a1c679eb49620df8eda73a
+      - name: Verify pin and machine
+        run: |
+          mkdir -p logs
+          { git rev-parse HEAD; date -u; nproc; free -h; df -h /; uname -a; lsb_release -a; } 2>&1 | tee logs/00-machine.log
+          test "$(git rev-parse HEAD)" = "a01ed0ededdca53110a1c679eb49620df8eda73a"
+      - name: Free disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
+          df -h / | tee logs/01-disk-after-cleanup.log
+      - name: Install prerequisites
+        run: |
+          sudo apt-get update
+          time sudo apt-get install -y --no-install-recommends build-essential clang cmake pkg-config python3 python3-pip make curl git ninja-build libssl-dev libfontconfig1-dev libfreetype-dev libx11-dev libx11-xcb-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev mesa-vulkan-drivers libgl1-mesa-dev libegl1-mesa-dev libgles2-mesa-dev libgbm-dev libdbus-1-dev libudev-dev libxi-dev libxrandr-dev libxcursor-dev libxinerama-dev xvfb x11-utils imagemagick xdotool libasound2-dev libclang-dev 2>&1 | tee logs/02-apt.log
+      - name: Rust toolchain
+        run: |
+          rustup update stable 2>&1 | tail -5
+          rustup default stable
+          { rustc --version; cargo --version; } | tee logs/03-toolchain.log
+      - name: Build release
+        run: |
+          set -o pipefail
+          start=$(date +%s)
+          set +e
+          cargo build --release 2>&1 | tee logs/04-build.log
+          rc=${PIPESTATUS[0]}
+          end=$(date +%s)
+          echo "build exit code $rc, wall seconds $((end-start))" | tee logs/05-build-time.log
+          df -h / | tee -a logs/05-build-time.log
+          du -sh target 2>&1 | tee -a logs/05-build-time.log
+          ls -la target/release/gpu-browser 2>&1 | tee -a logs/05-build-time.log
+          exit 0
+      - name: Run headless and screenshot
+        run: |
+          set +e
+          for u in https://example.com https://www.iana.org/; do
+            n=$(echo "$u" | sed 's#[^a-z]#_#g')
+            Xvfb :99 -screen 0 1280x800x24 >logs/xvfb-$n.log 2>&1 &
+            XV=$!
+            sleep 3
+            export DISPLAY=:99
+            GPU_BROWSER_COPY=1 GPU_BROWSER_DIAGNOSTICS=1 GPU_BROWSER_STATS=1 RUST_LOG=warn VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json \
+              /usr/bin/time -v ./target/release/gpu-browser "$u" >logs/run-$n.log 2>&1 &
+            GB=$!
+            for t in 20 45; do
+              sleep $t
+              import -window root logs/shot-$n-after-$t.png 2>>logs/run-$n.log
+              ps -o pid,pcpu,rss,etime,cmd --ppid $GB -p $GB >>logs/ps-$n.log 2>&1
+              ps -eo pid,pcpu,rss,cmd | grep -i -E "gpu-browser|servo" | grep -v grep >>logs/ps-$n.log
+            done
+            kill $GB 2>/dev/null; sleep 2; kill -9 $GB 2>/dev/null
+            kill $XV 2>/dev/null
+            echo "alive-check done for $u" >> logs/run-$n.log
+          done
+          exit 0
+      - name: Upload logs and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: g2-logs
+          path: logs/
