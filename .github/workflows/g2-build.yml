@@ -69,6 +69,14 @@ jobs:
             echo "alive-check done for $u" >> logs/run-$n.log
           done
           exit 0
+      - name: Print logs
+        if: always()
+        run: |
+          for f in logs/00-machine.log logs/01-disk-after-cleanup.log logs/03-toolchain.log logs/05-build-time.log; do echo "=== $f"; cat $f; done
+          echo "=== build log tail"; tail -n 40 logs/04-build.log; grep -c "^warning" logs/04-build.log
+          for f in logs/run-*.log logs/ps-*.log logs/xvfb-*.log; do echo "=== $f"; head -c 6000 $f; done
+          ls -la logs/*.png
+          for f in logs/shot-*.png; do echo "=== $f"; base64 -w0 $f; echo; done
       - name: Upload logs and screenshots
         if: always()
         uses: actions/upload-artifact@v4
