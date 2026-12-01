@@ -38,10 +38,16 @@ jobs:
           set -o pipefail
           start=$(date +%s)
           set +e
-          cargo update -p xattr 2>&1 | tee logs/04a-update.log
+          { echo "PROBE2 step1 diagnostic"; cargo fetch --locked 2>&1 | tail -3; cargo tree -i xattr@0.2.3 2>&1 | head -30; cargo tree -i xattr@1.7.0 2>&1 | head -12; } 2>&1 | tee logs/04a-xattr-tree.log
           F=vendor/gpui/Cargo.toml
-          { echo "PROBE1 pre-edit:"; sed -n 499p $F; sed -i '499s/source-fontconfig-dlopen/source-fontconfig/' $F; echo "PROBE1 post-edit:"; sed -n 499p $F; echo "--- git diff (runner checkout only, not committed)"; git diff; echo "--- diff sha256"; git diff | sha256sum; } 2>&1 | tee logs/04b-probe1-edit.log
-          test "$(git diff --numstat | wc -l)" = "1"
+          { echo "PROBE2 pre-edit:"; sed -n 499p $F; sed -i '499s/source-fontconfig-dlopen/source-fontconfig/' $F; echo "PROBE2 post-edit:"; sed -n 499p $F; } 2>&1 | tee logs/04b-probe2-edit.log
+          SRC=$(ls -d $HOME/.cargo/registry/src/*/xattr-0.2.3 | head -1)
+          echo "xattr src: $SRC" | tee logs/04c-xattr-patch.log
+          P=$RUNNER_TEMP/xattr-patched
+          rm -rf $P; cp -r "$SRC" $P
+          { echo "--- pre"; sed -n 10,14p $P/src/sys/mod.rs; sed -i '12s/::libc::ENOATTR/::libc::ENODATA/' $P/src/sys/mod.rs; echo "--- post"; sed -n 10,14p $P/src/sys/mod.rs; echo "--- diff -u vs registry"; diff -u "$SRC/src/sys/mod.rs" $P/src/sys/mod.rs; echo "--- diff sha256"; diff -u "$SRC/src/sys/mod.rs" $P/src/sys/mod.rs | sha256sum; ls $P; } 2>&1 | tee -a logs/04c-xattr-patch.log
+          if grep -q '^\[patch.crates-io\]' Cargo.toml; then echo "existing patch table" | tee -a logs/04c-xattr-patch.log; sed -i "/^\[patch.crates-io\]/a xattr = { path = \"$P\" }" Cargo.toml; else printf '\n[patch.crates-io]\nxattr = { path = "%s" }\n' "$P" >> Cargo.toml; fi
+          { echo "--- git diff (runner checkout only, not committed)"; git diff; echo "--- diff sha256"; git diff | sha256sum; git diff --numstat; } 2>&1 | tee -a logs/04b-probe2-edit.log
           cargo build --release --keep-going 2>&1 | tee logs/04-build.log
           rc=${PIPESTATUS[0]}
           end=$(date +%s)
@@ -77,7 +83,7 @@ jobs:
         if: always()
         run: |
           for f in logs/00-machine.log logs/01-disk-after-cleanup.log logs/03-toolchain.log logs/05-build-time.log; do echo "=== $f"; cat $f; done
-          echo "=== build log tail"; tail -n 40 logs/04-build.log; echo "=== build errors"; cat logs/04a-update.log; cat logs/04b-probe1-edit.log; grep -n -E "^error|panicked|could not compile" logs/04-build.log | cut -c1-300 | head -60; grep -c "^warning" logs/04-build.log
+          echo "=== build log tail"; tail -n 40 logs/04-build.log; echo "=== build errors"; cat logs/04a-xattr-tree.log; cat logs/04b-probe2-edit.log; cat logs/04c-xattr-patch.log; git diff --stat -- Cargo.lock | tail -3; grep -n -E "^error|panicked|could not compile" logs/04-build.log | cut -c1-300 | head -60; grep -c "^warning" logs/04-build.log
           for f in logs/run-*.log logs/ps-*.log logs/xvfb-*.log; do echo "=== $f"; head -c 6000 $f; done
           ls -la logs/*.png
           for f in logs/shot-*.png; do echo "=== $f"; base64 -w0 $f; echo; done
