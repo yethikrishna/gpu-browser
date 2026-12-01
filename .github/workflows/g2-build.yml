@@ -27,7 +27,7 @@ jobs:
       - name: Install prerequisites
         run: |
           sudo apt-get update
-          time sudo apt-get install -y --no-install-recommends build-essential clang cmake pkg-config python3 python3-pip make curl git ninja-build libssl-dev libfontconfig1-dev libfreetype-dev libx11-dev libx11-xcb-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev mesa-vulkan-drivers libgl1-mesa-dev libegl1-mesa-dev libgles2-mesa-dev libgbm-dev libdbus-1-dev libudev-dev libxi-dev libxrandr-dev libxcursor-dev libxinerama-dev xvfb x11-utils imagemagick xdotool libasound2-dev libclang-dev 2>&1 | tee logs/02-apt.log
+          time sudo apt-get install -y --no-install-recommends build-essential clang cmake pkg-config python3 python3-pip make curl git ninja-build libssl-dev libfontconfig1-dev libfreetype-dev libx11-dev libx11-xcb-dev libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcb-xkb-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev mesa-vulkan-drivers libgl1-mesa-dev libegl1-mesa-dev libgles2-mesa-dev libgbm-dev libdbus-1-dev libudev-dev libxi-dev libxrandr-dev libxcursor-dev libxinerama-dev xvfb x11-utils imagemagick xdotool libasound2-dev libclang-dev vulkan-tools libvulkan1 2>&1 | tee logs/02-apt.log
       - name: Rust toolchain
         run: |
           rustup update stable 2>&1 | tail -5
@@ -55,17 +55,23 @@ jobs:
           df -h / | tee -a logs/05-build-time.log
           du -sh target 2>&1 | tee -a logs/05-build-time.log
           ls -la target/release/gpu-browser 2>&1 | tee -a logs/05-build-time.log
+          { echo "PROBE3 binary sha256:"; sha256sum target/release/gpu-browser; ls -l target/release/gpu-browser; } 2>&1 | tee logs/05b-binary-sha256.log
+          { echo "PROBE3 Cargo.lock effect"; git status --porcelain; git diff --stat -- Cargo.lock; git diff -- Cargo.lock | sha256sum; git diff -- Cargo.lock; } 2>&1 | tee logs/05c-cargo-lock.log
           exit 0
       - name: Run headless and screenshot
         run: |
           set +e
+          { echo "PROBE3 icd dir"; ls -la /usr/share/vulkan/icd.d; echo "PROBE3 vulkaninfo (no ICD override)"; vulkaninfo --summary 2>&1 | head -60; } 2>&1 | tee logs/06-vulkan-diag.log
+          ICD=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json 2>/dev/null | head -1)
+          echo "PROBE3 chosen ICD: $ICD" | tee -a logs/06-vulkan-diag.log
+          VK_ICD_FILENAMES=$ICD vulkaninfo --summary 2>&1 | head -40 | tee -a logs/06-vulkan-diag.log
           for u in https://example.com https://www.iana.org/; do
             n=$(echo "$u" | sed 's#[^a-z]#_#g')
             Xvfb :99 -screen 0 1280x800x24 >logs/xvfb-$n.log 2>&1 &
             XV=$!
             sleep 3
             export DISPLAY=:99
-            GPU_BROWSER_COPY=1 GPU_BROWSER_DIAGNOSTICS=1 GPU_BROWSER_STATS=1 RUST_LOG=warn VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json \
+            GPU_BROWSER_COPY=1 GPU_BROWSER_DIAGNOSTICS=1 GPU_BROWSER_STATS=1 RUST_LOG=warn VK_ICD_FILENAMES=$ICD \
               /usr/bin/time -v ./target/release/gpu-browser "$u" >logs/run-$n.log 2>&1 &
             GB=$!
             for t in 20 45; do
@@ -83,7 +89,7 @@ jobs:
         if: always()
         run: |
           for f in logs/00-machine.log logs/01-disk-after-cleanup.log logs/03-toolchain.log logs/05-build-time.log; do echo "=== $f"; cat $f; done
-          echo "=== build log tail"; tail -n 40 logs/04-build.log; echo "=== build errors"; cat logs/04a-xattr-tree.log; cat logs/04b-probe2-edit.log; cat logs/04c-xattr-patch.log; git diff --stat -- Cargo.lock | tail -3; grep -n -E "^error|panicked|could not compile" logs/04-build.log | cut -c1-300 | head -60; grep -c "^warning" logs/04-build.log
+          echo "=== build log tail"; tail -n 40 logs/04-build.log; echo "=== build errors"; cat logs/04a-xattr-tree.log; cat logs/04b-probe2-edit.log; cat logs/04c-xattr-patch.log; cat logs/05b-binary-sha256.log; cat logs/05c-cargo-lock.log | head -80; cat logs/06-vulkan-diag.log; grep -n -E "^error|panicked|could not compile" logs/04-build.log | cut -c1-300 | head -60; grep -c "^warning" logs/04-build.log
           for f in logs/run-*.log logs/ps-*.log logs/xvfb-*.log; do echo "=== $f"; head -c 6000 $f; done
           ls -la logs/*.png
           for f in logs/shot-*.png; do echo "=== $f"; base64 -w0 $f; echo; done
@@ -93,3 +99,10 @@ jobs:
         with:
           name: g2-logs
           path: logs/
+      - name: Upload binary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: g2-binary
+          path: target/release/gpu-browser
+          if-no-files-found: warn
